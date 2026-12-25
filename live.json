@@ -1,0 +1,11 @@
+{
+  "target": "live",
+  "status": "passed",
+  "finishedAt": "2026-12-25T20:01:07.608Z",
+  "revision": "7c4570870d754b334a22ce293eb601a73315d801",
+  "assertions": 16,
+  "failedAssertions": 0,
+  "requests": 3,
+  "failures": [],
+  "throttled": []
+}
