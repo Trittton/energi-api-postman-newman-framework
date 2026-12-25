@@ -1,0 +1,11 @@
+{
+  "target": "mock",
+  "status": "passed",
+  "finishedAt": "2026-12-25T20:01:05.433Z",
+  "revision": "7c4570870d754b334a22ce293eb601a73315d801",
+  "assertions": 81,
+  "failedAssertions": 0,
+  "requests": 24,
+  "failures": [],
+  "throttled": []
+}
