@@ -1,0 +1,4 @@
+label,day,nextDay,intervals
+ordinary winter day,2026-12-01,2026-12-02,96
+clocks go forward,2026-03-29,2026-03-30,92
+clocks go back,2026-10-25,2026-10-26,100

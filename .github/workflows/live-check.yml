@@ -1,0 +1,45 @@
+name: Live API check
+
+# Talks to the real API, so it can fail for reasons outside this repository.
+# It is separate from "Tests" on purpose and never blocks a pull request.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/live-check.yml'
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  live:
+    concurrency: energi-pages
+    name: One request per dataset
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check the live API
+        run: npm run test:live
+      - name: Collect the result
+        if: always()
+        run: cp reports/live.* pages/
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: live-report
+          path: reports/
+      - uses: peaceiris/actions-gh-pages@v4
+        if: always() && github.ref == 'refs/heads/main' && hashFiles('pages/live.json') != ''
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: pages
+          keep_files: true

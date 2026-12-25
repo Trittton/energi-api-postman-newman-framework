@@ -1,0 +1,27 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CO2Emis response",
+  "type": "object",
+  "required": ["total", "limit", "dataset", "records"],
+  "properties": {
+    "total": { "type": "integer", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 0 },
+    "filters": { "type": "string" },
+    "sort": { "type": "string" },
+    "dataset": { "const": "CO2Emis" },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["Minutes5UTC", "Minutes5DK", "PriceArea", "CO2Emission"],
+        "additionalProperties": false,
+        "properties": {
+          "Minutes5UTC": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d[05]:00$" },
+          "Minutes5DK": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d[05]:00$" },
+          "PriceArea": { "enum": ["DK1", "DK2"] },
+          "CO2Emission": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

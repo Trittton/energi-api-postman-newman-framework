@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DayAheadPrices response",
+  "type": "object",
+  "required": ["total", "limit", "dataset", "records"],
+  "properties": {
+    "total": { "type": "integer", "minimum": 0 },
+    "limit": { "type": "integer", "minimum": 0 },
+    "filters": { "type": "string" },
+    "sort": { "type": "string" },
+    "dataset": { "const": "DayAheadPrices" },
+    "records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["TimeUTC", "TimeDK", "PriceArea", "DayAheadPriceEUR", "DayAheadPriceDKK"],
+        "additionalProperties": false,
+        "properties": {
+          "TimeUTC": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:(00|15|30|45):00$" },
+          "TimeDK": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:(00|15|30|45):00$" },
+          "PriceArea": { "type": "string", "minLength": 2 },
+          "DayAheadPriceEUR": { "type": "number" },
+          "DayAheadPriceDKK": { "type": "number" }
+        }
+      }
+    }
+  }
+}

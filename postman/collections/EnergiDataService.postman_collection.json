@@ -1,142 +1,456 @@
 {
   "info": {
-    "name": "Energi Data Service API Tests",
-    "description": "API testing framework for Danish Energi Data Service",
+    "_postman_id": "6f0c7f0e-5b7e-4a53-9d0a-0d9a5a0c1e10",
+    "name": "Energi Data Service contract",
+    "description": "Contract checks for two datasets of the Danish Energi Data Service. The same requests run against the local mock and, in a smaller set, against the live API. Start them with scripts/run.mjs, which loads the JSON Schemas.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
     {
-      "listen": "prerequest",
+      "listen": "test",
       "script": {
         "type": "text/javascript",
         "exec": [
-          "if (!pm.iterationData.has('start')) {",
-          "    pm.environment.set('startISO', '2024-12-01');",
-          "    pm.environment.set('endISO', '2024-12-02');",
-          "    console.log('[DateRange] Start: ' + pm.environment.get('startISO') + ', End: ' + pm.environment.get('endISO'));",
-          "}",
-          "console.log('[Collection Pre-request] baseUrl: ' + pm.environment.get('baseUrl'));"
+          "pm.test('Responds within 5 seconds', () => {",
+          "  pm.expect(pm.response.responseTime).to.be.below(5000);",
+          "});"
         ]
       }
     }
   ],
   "item": [
     {
-      "name": "00_PreRequest",
+      "name": "Live-safe",
+      "description": "One request per dataset, so the live API rate limit is respected.",
       "item": [
         {
-          "name": "Health Check",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}{{datasetPath}}/Elspotprices?limit=1"
-          },
-          "event": [{
-            "listen": "test",
-            "script": {
-              "exec": [
-                "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
-                "pm.test('Content-Type is application/json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'));",
-                "pm.test('Response time < 5000ms', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
-                "pm.test('API is available', () => pm.expect(pm.response.code).to.equal(200));",
-                "console.log('[Health Check] API is healthy');"
-              ]
-            }
-          }]
-        }
-      ]
-    },
-    {
-      "name": "01_Elspotprices",
-      "item": [
-        {
-          "name": "TC-01: Get by Date Range",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}{{datasetPath}}/Elspotprices?start={{startISO}}&end={{endISO}}&limit={{defaultLimit}}"
-          },
+          "name": "Day-ahead prices: one full delivery day",
           "event": [
-            {
-              "listen": "prerequest",
-              "script": {"exec": ["console.log('[TC-01] Testing date range: ' + pm.environment.get('startISO') + ' to ' + pm.environment.get('endISO'));"]}
-            },
             {
               "listen": "test",
               "script": {
+                "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Content-Type is application/json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'));",
-                  "pm.test('Response time < 5000ms', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
-                  "const jsonData = pm.response.json();",
-                  "pm.test('Response contains required root fields', () => {",
-                  "    pm.expect(jsonData).to.have.property('total');",
-                  "    pm.expect(jsonData).to.have.property('limit');",
-                  "    pm.expect(jsonData).to.have.property('dataset');",
-                  "    pm.expect(jsonData).to.have.property('records');",
+                  "const MINUTE = 60000;",
+                  "const utc = (text) => Date.parse(text + 'Z');",
+                  "",
+                  "pm.test('Status is 200 and body is JSON', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
                   "});",
-                  "pm.test('Dataset is Elspotprices', () => pm.expect(jsonData.dataset).to.equal('Elspotprices'));",
-                  "pm.test('Records is array and not empty', () => pm.expect(jsonData.records).to.be.an('array').that.is.not.empty);",
-                  "pm.test('Record count respects limit', () => pm.expect(jsonData.records.length).to.be.at.most(parseInt(pm.environment.get('defaultLimit'))));",
-                  "pm.test('Each record has required fields', () => {",
-                  "    jsonData.records.forEach((record, index) => {",
-                  "        pm.expect(record, 'Record ' + index).to.have.all.keys('HourUTC', 'HourDK', 'PriceArea', 'SpotPriceDKK', 'SpotPriceEUR');",
-                  "    });",
+                  "",
+                  "pm.test('Response matches the DayAheadPrices schema', () => {",
+                  "  pm.response.to.have.jsonSchema(JSON.parse(pm.globals.get('schema.DayAheadPrices')));",
+                  "});",
+                  "",
+                  "const records = pm.response.json().records;",
+                  "const day = pm.variables.get('day');",
+                  "const intervals = Number(pm.variables.get('intervals'));",
+                  "",
+                  "pm.test('Only the requested price areas are returned', () => {",
+                  "  pm.expect([...new Set(records.map((r) => r.PriceArea))].sort()).to.eql(['DK1', 'DK2']);",
+                  "});",
+                  "",
+                  "['DK1', 'DK2'].forEach((area) => {",
+                  "  const times = records.filter((r) => r.PriceArea === area).map((r) => utc(r.TimeUTC));",
+                  "",
+                  "  pm.test(area + ': the delivery day has ' + intervals + ' quarter-hours', () => {",
+                  "    pm.expect(times.length).to.equal(intervals);",
+                  "  });",
+                  "",
+                  "  pm.test(area + ': quarter-hours are continuous, no gaps or repeats', () => {",
+                  "    const broken = times.slice(1).filter((t, i) => t - times[i] !== 15 * MINUTE);",
+                  "    pm.expect(broken.map((t) => new Date(t).toISOString())).to.eql([]);",
+                  "  });",
+                  "});",
+                  "",
+                  "pm.test('Every interval belongs to the requested Danish day', () => {",
+                  "  const outside = records.filter((r) => !r.TimeDK.startsWith(day)).map((r) => r.TimeDK);",
+                  "  pm.expect(outside).to.eql([]);",
+                  "});",
+                  "",
+                  "pm.test('DKK and EUR prices agree with the fixed exchange-rate band', () => {",
+                  "  // Denmark keeps the krone within 2.25% of 7.46038 per euro.",
+                  "  // Prices close to zero are skipped because rounding dominates the ratio.",
+                  "  const wrong = records.filter((r) => Math.abs(r.DayAheadPriceEUR) > 1)",
+                  "    .filter((r) => Math.abs(r.DayAheadPriceDKK / r.DayAheadPriceEUR / 7.46038 - 1) > 0.0225);",
+                  "  pm.expect(wrong).to.eql([]);",
                   "});"
                 ]
               }
             }
-          ]
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/DayAheadPrices?start={{day}}T00:00&end={{nextDay}}T00:00&filter={\"PriceArea\":[\"DK1\",\"DK2\"]}&sort=TimeUTC&limit=1000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "DayAheadPrices"
+              ],
+              "query": [
+                {
+                  "key": "start",
+                  "value": "{{day}}T00:00"
+                },
+                {
+                  "key": "end",
+                  "value": "{{nextDay}}T00:00"
+                },
+                {
+                  "key": "filter",
+                  "value": "{\"PriceArea\":[\"DK1\",\"DK2\"]}"
+                },
+                {
+                  "key": "sort",
+                  "value": "TimeUTC"
+                },
+                {
+                  "key": "limit",
+                  "value": "1000"
+                }
+              ]
+            },
+            "description": "Checks structure and meaning: the day must be complete, continuous and cut at Danish midnight. Runs for an ordinary day and both clock-change days."
+          },
+          "response": []
+        },
+        {
+          "name": "CO2 emissions: one hour",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const utc = (text) => Date.parse(text + 'Z');",
+                  "",
+                  "pm.test('Status is 200 and body is JSON', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+                  "});",
+                  "",
+                  "pm.test('Response matches the CO2Emis schema', () => {",
+                  "  pm.response.to.have.jsonSchema(JSON.parse(pm.globals.get('schema.CO2Emis')));",
+                  "});",
+                  "",
+                  "pm.test('One hour holds 12 five-minute readings per area', () => {",
+                  "  ['DK1', 'DK2'].forEach((area) => {",
+                  "    const times = pm.response.json().records.filter((r) => r.PriceArea === area)",
+                  "      .map((r) => utc(r.Minutes5UTC)).sort((a, b) => a - b);",
+                  "    pm.expect(times.length, area).to.equal(12);",
+                  "    pm.expect(times[11] - times[0], area + ' span').to.equal(55 * 60000);",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/CO2Emis?start={{day}}T12:00&end={{day}}T13:00&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "CO2Emis"
+              ],
+              "query": [
+                {
+                  "key": "start",
+                  "value": "{{day}}T12:00"
+                },
+                {
+                  "key": "end",
+                  "value": "{{day}}T13:00"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            },
+            "description": "Five-minute readings for both Danish areas."
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown dataset",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected with 404 and a readable reason', () => {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.text()).to.equal('dataset not found NoSuchDataset');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/NoSuchDataset?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "NoSuchDataset"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
         }
       ]
     },
     {
-      "name": "02_CO2Emis",
+      "name": "Mock only",
+      "description": "More requests to the same dataset than the live API allows in one window.",
       "item": [
         {
-          "name": "Get Recent Emissions",
+          "name": "Limit is applied",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('No more records than the limit', () => {",
+                  "  pm.expect(pm.response.json().records.length).to.equal(5);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}{{datasetPath}}/CO2Emis?start={{startISO}}&end={{endISO}}&limit=100"
-          },
-          "event": [{
-            "listen": "test",
-            "script": {
-              "exec": [
-                "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
-                "pm.test('Content-Type is application/json', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'));",
-                "pm.test('Response time < 5000ms', () => pm.expect(pm.response.responseTime).to.be.below(5000));",
-                "const jsonData = pm.response.json();",
-                "pm.test('Dataset is CO2Emis', () => pm.expect(jsonData.dataset).to.equal('CO2Emis'));",
-                "pm.test('Records array exists and not empty', () => pm.expect(jsonData.records).to.be.an('array').that.is.not.empty);",
-                "pm.test('Each record has required CO2 fields', () => {",
-                "    jsonData.records.forEach((record, index) => {",
-                "        pm.expect(record, 'Record ' + index).to.have.all.keys('Minutes5UTC', 'Minutes5DK', 'PriceArea', 'CO2Emission');",
-                "    });",
-                "});"
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/DayAheadPrices?start={{day}}T00:00&end={{nextDay}}T00:00&limit=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "DayAheadPrices"
+              ],
+              "query": [
+                {
+                  "key": "start",
+                  "value": "{{day}}T00:00"
+                },
+                {
+                  "key": "end",
+                  "value": "{{nextDay}}T00:00"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
               ]
-            }
-          }]
-        }
-      ]
-    },
-    {
-      "name": "99_Negative",
-      "item": [
+            },
+            "description": ""
+          },
+          "response": []
+        },
         {
-          "name": "TC-04: Invalid Start Format",
+          "name": "Invalid date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected with 400 and a readable reason', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.text()).to.equal('Invalid period specified');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}{{datasetPath}}/Elspotprices?start=invalid-date-format&limit=10"
-          },
-          "event": [{
-            "listen": "test",
-            "script": {
-              "exec": [
-                "pm.test('Status code is 400 Bad Request', () => pm.response.to.have.status(400));",
-                "pm.test('Response time is acceptable even for errors', () => pm.expect(pm.response.responseTime).to.be.below(3000));",
-                "console.log('[TC-04 Negative] Invalid start param returned: ' + pm.response.status);"
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/DayAheadPrices?start=invalid-date-format&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "DayAheadPrices"
+              ],
+              "query": [
+                {
+                  "key": "start",
+                  "value": "invalid-date-format"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
               ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Malformed filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected with 400 and a readable reason', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.text()).to.equal('Invalid json in filter');",
+                  "});"
+                ]
+              }
             }
-          }]
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/DayAheadPrices?filter=notjson&limit=2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "DayAheadPrices"
+              ],
+              "query": [
+                {
+                  "key": "filter",
+                  "value": "notjson"
+                },
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown column",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Rejected with 400 and a readable reason', () => {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.text()).to.equal('Invalid column NoSuchColumn');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/CO2Emis?columns=NoSuchColumn&limit=2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "CO2Emis"
+              ],
+              "query": [
+                {
+                  "key": "columns",
+                  "value": "NoSuchColumn"
+                },
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Reversed period",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('A period that ends before it starts is empty, not an error', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().records).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dataset/CO2Emis?start={{nextDay}}&end={{day}}&limit=2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dataset",
+                "CO2Emis"
+              ],
+              "query": [
+                {
+                  "key": "start",
+                  "value": "{{nextDay}}"
+                },
+                {
+                  "key": "end",
+                  "value": "{{day}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
         }
       ]
     }
